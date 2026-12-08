@@ -1,7 +1,7 @@
 # dxFeed Conan recipes
 
-[Conan 2](https://conan.io) recipes for the C and C++ libraries of [dxFeed](https://dxfeed.com): the dxFeed Graal
-C/C++ API and what it needs. The repository is a
+[Conan 2](https://conan.io) recipes for the packages of [dxFeed](https://dxfeed.com), such as the dxFeed Graal C/C++
+API and its dependencies. The repository is a
 [local recipes index](https://docs.conan.io/2/devops/devops_local_recipes_index.html): no Conan server is needed,
 Conan reads the recipes from a clone and builds the packages on your machine.
 
