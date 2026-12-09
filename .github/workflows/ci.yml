@@ -97,7 +97,8 @@ jobs:
       - name: Create every version of every recipe
         shell: bash
         run: |
-          python - <<'EOF' > recipes.txt
+          # tr: Python on Windows ends the lines with CRLF.
+          python - <<'EOF' | tr -d '\r' > recipes.txt
           import pathlib, yaml
           for config in sorted(pathlib.Path("recipes").glob("*/config.yml")):
               for version, info in yaml.safe_load(config.read_text())["versions"].items():
@@ -118,7 +119,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          version=$(python -c "import yaml; print(next(iter(yaml.safe_load(open('recipes/dxfeed-graal-native-sdk/config.yml'))['versions'])))")
+          version=$(python -c "import yaml; print(next(iter(yaml.safe_load(open('recipes/dxfeed-graal-native-sdk/config.yml'))['versions'])))" | tr -d '\r')
           conan create recipes/dxfeed-graal-native-sdk/all --version "$version" --build=missing $SETTINGS -s build_type=Debug
       - name: Consumer through the local-recipes-index remote
         shell: bash
