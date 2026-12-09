@@ -1,0 +1,4 @@
+# What conan create leaves in test_package.
+test_package/build/
+CMakeUserPresets.json
+__pycache__/
