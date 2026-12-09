@@ -1,0 +1,8 @@
+[requires]
+dxfeed-graal-native-sdk/3.20.0
+ttldtor-config/1.0.3
+ttldtor-bits/1.0.0
+
+[generators]
+CMakeDeps
+CMakeToolchain

@@ -1,0 +1,3 @@
+# Recipes, scripts and workflows: LF everywhere.
+* text=auto eol=lf
+*.zip binary
