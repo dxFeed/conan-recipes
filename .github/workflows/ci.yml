@@ -98,10 +98,12 @@ jobs:
         shell: bash
         run: |
           # tr: Python on Windows ends the lines with CRLF. A version with sources in all/conandata.yml but not in
-          # config.yml is not published yet and is created from all/ too.
+          # config.yml is not published yet and is created from all/ too. The C/C++ API comes last: it needs the packages
+          # of the other recipes in the cache.
           python - <<'EOF' | tr -d '\r' > recipes.txt
           import pathlib, yaml
-          for config in sorted(pathlib.Path("recipes").glob("*/config.yml")):
+          configs = pathlib.Path("recipes").glob("*/config.yml")
+          for config in sorted(configs, key=lambda c: (c.parent.name == "dxfeed-graal-cxx-api", c.parent.name)):
               versions = yaml.safe_load(config.read_text())["versions"]
               for version, info in versions.items():
                   print((config.parent / info["folder"]).as_posix(), version)
