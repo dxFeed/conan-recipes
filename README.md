@@ -6,15 +6,16 @@ API and its dependencies. The repository is a
 Conan reads the recipes from a clone and builds the packages on your machine.
 
 > [!NOTE]
-> The recipe of the C/C++ API itself, `dxfeed-graal-cxx-api`, is not here yet. Until it is, use the
-> [releases of the C/C++ API](https://github.com/dxFeed/dxfeed-graal-cxx-api/releases) or build it from source.
+> The recipe of the C/C++ API itself, `dxfeed-graal-cxx-api`, gets its first version with the next release of the
+> C/C++ API. Until then, use the [releases of the C/C++ API](https://github.com/dxFeed/dxfeed-graal-cxx-api/releases)
+> or build it from source.
 
 ## Recipes
 
 | Recipe | What it is | CMake package and target | License |
 |---|---|---|---|
 | `dxfeed-graal-native-sdk` | [dxFeed Graal Native SDK](https://github.com/dxFeed/dxfeed-graal-native-sdk): the prebuilt native library (the dxFeed Java API compiled by GraalVM Native Image) and its C headers, downloaded from the SDK's GitHub releases and checked by SHA-256 | `dxfeed-graal-native-sdk`, `DxFeedGraalNativeSdk` | MPL-2.0 |
-| `dxfeed-graal-cxx-api` (coming) | [dxFeed Graal C/C++ API](https://github.com/dxFeed/dxfeed-graal-cxx-api), built from source; the `with_c_api` option adds the C API | `dxFeedGraalCxxApi`, `dxfcxx::dxfcxx` | MPL-2.0 |
+| `dxfeed-graal-cxx-api` (coming) | [dxFeed Graal C/C++ API](https://github.com/dxFeed/dxfeed-graal-cxx-api), built from source; the `with_c_api` option adds the C API | `dxFeedGraalCxxApi`; `dxfcxx::static` (`dxfcxx::dxfcxx` with `shared=True`) | MPL-2.0 |
 | `ttldtor-config` | [ttldtor/config](https://github.com/ttldtor/config), a header-only C++20 library the C++ API uses | `config`, `config::config` | BSL-1.0 |
 | `ttldtor-bits` | [ttldtor/bits](https://github.com/ttldtor/bits), a header-only C++20 library the C++ API uses | `bits`, `bits::bits` | BSL-1.0 |
 
@@ -80,7 +81,8 @@ which Conan installs) or with the "Update a recipe" workflow, which opens a pull
 ## Layout
 
 The layout of Conan Center Index: `recipes/<name>/config.yml` lists the versions, `recipes/<name>/all/` holds
-`conanfile.py`, `conandata.yml` (sources and hashes) and `test_package/`.
+`conanfile.py`, `conandata.yml` (sources and hashes) and `test_package/`. A version with sources in `conandata.yml` but
+not in `config.yml` is not published yet: the remote does not offer it, CI builds it.
 
 ## Contributing
 

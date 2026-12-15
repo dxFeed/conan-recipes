@@ -1,0 +1,6 @@
+sources:
+  # Not published yet (config.yml has no versions): a commit of main until the release; update-recipe.py puts the
+  # archive of the tag v9.2.0 here and the version into config.yml.
+  "9.2.0":
+    url: "https://github.com/dxFeed/dxfeed-graal-cxx-api/archive/a8e77465feb03020aefed43894f2d78145fffa63.tar.gz"
+    sha256: "017f6f2b869c124de069eefda8c15c01877f55ad1412e12f54601770690fbbb7"

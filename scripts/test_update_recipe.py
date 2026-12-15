@@ -62,6 +62,20 @@ class UpdateRecipeTest(unittest.TestCase):
         path = self.root / "recipes" / recipe / ("config.yml" if name == "config" else "all/conandata.yml")
         return path.read_text(encoding="utf-8")
 
+    def test_the_release_replaces_the_commit_and_publishes_the_version(self):
+        recipe = "dxfeed-graal-cxx-api"
+        (self.root / "recipes" / recipe / "all").mkdir(parents=True)
+        (self.root / "recipes" / recipe / "config.yml").write_text("versions: {}\n", encoding="utf-8")
+        (self.root / "recipes" / recipe / "all" / "conandata.yml").write_text(
+            'sources:\n  "9.2.0":\n    url: "https://github.com/dxFeed/dxfeed-graal-cxx-api/archive/48d20bfe.tar.gz"\n'
+            '    sha256: "00"\n', encoding="utf-8")
+        download = fake_download({"/archive/v9.2.0.tar.gz": b"tag"})
+        self.assertTrue(ur.update(recipe, "9.2.0", download_file=download, root=self.root))
+        self.assertEqual(yaml.safe_load(self.read(recipe, "config")), {"versions": {"9.2.0": {"folder": "all"}}})
+        self.assertEqual(yaml.safe_load(self.read(recipe, "conandata")), {"sources": {"9.2.0": {
+            "url": "https://github.com/dxFeed/dxfeed-graal-cxx-api/archive/v9.2.0.tar.gz",
+            "sha256": hashlib.sha256(b"tag").hexdigest()}}})
+
     def test_the_committed_sdk_hashes_are_reproduced_unchanged(self):
         self.copy_recipe(SDK, live=True)
         if "3.20.0" not in yaml.safe_load(self.read(SDK, "config"))["versions"]:
