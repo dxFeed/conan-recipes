@@ -3,16 +3,22 @@
 # SPDX-License-Identifier: MPL-2.0
 """Add an upstream version to a recipe of this repository, or refresh its hashes.
 
-    update-recipe.py <recipe> <version>
+    update-recipe.py <recipe> <version> [--tag TAG]
+    update-recipe.py --pending
 
-Writes the URLs and SHA-256 of the upstream archives of the tag v<version> into recipes/<recipe>/all/conandata.yml
-and the version into recipes/<recipe>/config.yml; the other versions stay. The SDK hashes come from SHA256SUMS of the
-release; a source archive of a tag is downloaded and hashed. Nothing changes when the files already have the version
-with the same hashes. Needs PyYAML (Conan installs it).
+Writes the URLs and SHA-256 of the upstream archives of the tag v<version> (or TAG, such as a draft tag of a trial
+run) into recipes/<recipe>/all/conandata.yml and the version into recipes/<recipe>/config.yml; the other versions
+stay. The SDK hashes come from SHA256SUMS of the release; a source archive of a tag is downloaded and hashed. Nothing
+changes when the files already have the version with the same hashes.
+
+--pending prints "<recipe> <version>" for every recipe whose upstream has a latest release X.Y.Z that config.yml does
+not list and that is not older than the versions of the recipe. Needs PyYAML (Conan installs it).
 """
 
 import argparse
 import hashlib
+import json
+import os
 import re
 import sys
 import urllib.error
@@ -40,8 +46,8 @@ class PrebuiltRelease:
         self.archives = archives
         self.checksums_asset = checksums_asset
 
-    def sources(self, version, download):
-        base = f"https://github.com/{self.repo}/releases/download/v{version}/"
+    def sources(self, version, tag, download):
+        base = f"https://github.com/{self.repo}/releases/download/{tag}/"
         sums = parse_sha256sums(download(base + self.checksums_asset, want_bytes=True)[1].decode())
         if not sums:
             raise UpdateError(f"{self.checksums_asset} of the release has no checksums")
@@ -64,8 +70,8 @@ class GitHubSource:
     def __init__(self, repo):
         self.repo = repo
 
-    def sources(self, version, download):
-        url = f"https://github.com/{self.repo}/archive/v{version}.tar.gz"
+    def sources(self, version, tag, download):
+        url = f"https://github.com/{self.repo}/archive/{tag}.tar.gz"
         sha256, _ = download(url)
         return {"url": url, "sha256": sha256}
 
@@ -110,8 +116,50 @@ def download(url, want_bytes=False):
     return sha256.hexdigest(), b"".join(chunks) if want_bytes else None
 
 
+def latest_release(repo):
+    """The tag of the latest release of a GitHub repository (not a draft or a pre-release), or None without one."""
+    request = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest",
+                                     headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"})
+    if os.environ.get("GITHUB_TOKEN"):
+        request.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.load(response)["tag_name"]
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise UpdateError(f"the latest release of {repo}: HTTP {e.code}") from e
+    except urllib.error.URLError as e:
+        raise UpdateError(f"the latest release of {repo}: {e.reason}") from e
+
+
+def version_key(version):
+    return tuple(int(part) for part in version.split("."))
+
+
 def newest_first(versions):
-    return sorted(versions, key=lambda v: tuple(int(part) for part in v.split(".")), reverse=True)
+    return sorted(versions, key=version_key, reverse=True)
+
+
+def pending(latest=latest_release, root=ROOT):
+    """[(recipe, version)]: the latest upstream releases that the recipes do not publish yet.
+
+    A release older than a version of the recipe is not pending: a recipe can start at a version that is not released
+    yet (sources of a commit in conandata.yml) while the latest release is an older one it does not build.
+    """
+    result = []
+    for recipe in sorted(RECIPES):
+        tag = latest(RECIPES[recipe].repo)
+        # The recipes download the tag v<version>: another tag is not a version of them.
+        if not tag or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
+            continue
+        version = tag[1:]
+        recipe_dir = root / "recipes" / recipe
+        published = load_yaml(recipe_dir / "config.yml", "versions")
+        known = set(published) | set(load_yaml(recipe_dir / "all" / "conandata.yml", "sources"))
+        if version not in published and all(version_key(version) >= version_key(v) for v in known):
+            result.append((recipe, version))
+    return result
 
 
 def dump_yaml(data, indent=0):
@@ -135,8 +183,8 @@ def load_yaml(path, top_key):
     return {str(version): value for version, value in (data.get(top_key) or {}).items()}
 
 
-def update(recipe, version, download_file=download, root=ROOT):
-    """Returns True when the recipe changed."""
+def update(recipe, version, download_file=download, root=ROOT, tag=None):
+    """Returns True when the recipe changed. tag: the upstream tag (v<version> by default)."""
     if recipe not in RECIPES:
         raise UpdateError(f"unknown recipe {recipe}; known: {', '.join(sorted(RECIPES))}")
     if not VERSION.fullmatch(version):
@@ -147,7 +195,7 @@ def update(recipe, version, download_file=download, root=ROOT):
     versions = load_yaml(config_path, "versions")
     sources = load_yaml(conandata_path, "sources")
     versions.setdefault(version, {"folder": "all"})
-    sources[version] = RECIPES[recipe].sources(version, download_file)
+    sources[version] = RECIPES[recipe].sources(version, tag or f"v{version}", download_file)
 
     new_config = dump_yaml({"versions": {v: versions[v] for v in newest_first(versions)}}) + "\n"
     new_conandata = dump_yaml({"sources": {v: sources[v] for v in newest_first(sources)}}) + "\n"
@@ -166,11 +214,19 @@ def update(recipe, version, download_file=download, root=ROOT):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("recipe", choices=sorted(RECIPES))
-    parser.add_argument("version", help="upstream version X.Y.Z")
+    parser.add_argument("recipe", nargs="?", choices=sorted(RECIPES))
+    parser.add_argument("version", nargs="?", help="upstream version X.Y.Z")
+    parser.add_argument("--tag", help="the upstream tag of the archives (default: v<version>)")
+    parser.add_argument("--pending", action="store_true", help="print the latest upstream releases to add")
     args = parser.parse_args(argv)
+    if args.pending == bool(args.recipe or args.version or args.tag) or (not args.pending and not args.version):
+        parser.error("give <recipe> <version> [--tag TAG], or --pending alone")
     try:
-        update(args.recipe, args.version)
+        if args.pending:
+            for recipe, version in pending():
+                print(recipe, version)
+        else:
+            update(args.recipe, args.version, tag=args.tag)
     except UpdateError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

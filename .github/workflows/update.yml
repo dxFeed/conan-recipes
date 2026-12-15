@@ -1,11 +1,14 @@
 # Copyright (c) 2026 Devexperts LLC.
 # SPDX-License-Identifier: MPL-2.0
 
-# Adds an upstream version to a recipe and opens a pull request with it. The pull request comes from GITHUB_TOKEN,
+# Adds an upstream version to a recipe and opens a pull request with it: every day for the latest upstream releases
+# that the recipes do not have yet, or by hand for one recipe and version. The pull request comes from GITHUB_TOKEN,
 # which does not start CI by itself, so the workflow starts CI on the branch of the pull request.
 name: Update a recipe
 
 on:
+  schedule:
+    - cron: '0 5 * * *'
   workflow_dispatch:
     inputs:
       recipe:
@@ -20,6 +23,10 @@ on:
         description: Upstream version (X.Y.Z)
         type: string
         required: true
+      tag:
+        description: Upstream tag of the archives, such as a draft tag (default v<version>; only with a dry run)
+        type: string
+        default: ''
       dry_run:
         description: Show the change without a pull request
         type: boolean
@@ -30,11 +37,52 @@ permissions:
   pull-requests: write
   actions: write
 
-concurrency:
-  group: update-${{ inputs.recipe }}-${{ inputs.version }}
-
 jobs:
+  pending:
+    runs-on: ubuntu-24.04
+    outputs:
+      include: ${{ steps.pending.outputs.include }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml
+      - name: Recipes and versions to update
+        id: pending
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+          RECIPE: ${{ inputs.recipe }}
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$MANUAL" = true ]; then
+            if [ -n "$TAG" ] && [ "$DRY_RUN" != true ]; then
+              echo "::error::A tag other than v<version> is only for a dry run: the pull request would publish it"
+              exit 1
+            fi
+            echo "$RECIPE $VERSION" > pending.txt
+          else
+            python scripts/update-recipe.py --pending > pending.txt
+          fi
+          cat pending.txt
+          python - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json
+          rows = [dict(zip(("recipe", "version"), line.split())) for line in open("pending.txt") if line.strip()]
+          print("include=" + json.dumps(rows))
+          EOF
+
   update:
+    needs: pending
+    if: needs.pending.outputs.include != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pending.outputs.include) }}
+    concurrency:
+      group: update-${{ matrix.recipe }}-${{ matrix.version }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -44,12 +92,13 @@ jobs:
       - run: pip install pyyaml
       - name: Update the recipe
         env:
-          RECIPE: ${{ inputs.recipe }}
-          VERSION: ${{ inputs.version }}
+          RECIPE: ${{ matrix.recipe }}
+          VERSION: ${{ matrix.version }}
+          TAG: ${{ inputs.tag }}
         run: |
-          python scripts/update-recipe.py "$RECIPE" "$VERSION"
+          python scripts/update-recipe.py "$RECIPE" "$VERSION" ${TAG:+--tag "$TAG"}
           {
-            echo '### Change'
+            echo "### $RECIPE $VERSION"
             echo '```diff'
             git diff
             echo '```'
@@ -59,15 +108,16 @@ jobs:
         if: ${{ !inputs.dry_run }}
         uses: peter-evans/create-pull-request@v8
         with:
-          branch: update/${{ inputs.recipe }}-${{ inputs.version }}
-          commit-message: "${{ inputs.recipe }}: ${{ inputs.version }}"
-          title: "${{ inputs.recipe }}: ${{ inputs.version }}"
-          body: Adds `${{ inputs.recipe }}` ${{ inputs.version }} (archives and SHA-256).
+          branch: update/${{ matrix.recipe }}-${{ matrix.version }}
+          commit-message: "${{ matrix.recipe }}: ${{ matrix.version }}"
+          title: "${{ matrix.recipe }}: ${{ matrix.version }}"
+          body: Adds `${{ matrix.recipe }}` ${{ matrix.version }} (archives and SHA-256).
           labels: release
           delete-branch: true
+      # Only when the branch changed: a daily run for a pull request that is still open changes nothing.
       - name: CI on the pull request
-        if: ${{ !inputs.dry_run && steps.pr.outputs.pull-request-number }}
+        if: ${{ !inputs.dry_run && (steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated') }}
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: update/${{ inputs.recipe }}-${{ inputs.version }}
+          BRANCH: update/${{ matrix.recipe }}-${{ matrix.version }}
         run: gh workflow run ci.yml --ref "$BRANCH" -f macos=true

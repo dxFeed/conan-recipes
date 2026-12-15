@@ -76,7 +76,8 @@ other dxFeed Graal APIs. The recipe downloads it; nothing is rebuilt.
 `git pull` in the clone brings new versions; Conan sees them at the next `conan install`.
 
 Maintainers add an upstream version with `python3 scripts/update-recipe.py <recipe> <version>` (it needs PyYAML,
-which Conan installs) or with the "Update a recipe" workflow, which opens a pull request.
+which Conan installs) or with the "Update a recipe" workflow, which opens a pull request. The workflow also runs
+every day and opens pull requests for the latest upstream releases the recipes do not have yet.
 
 ## Layout
 
