@@ -71,6 +71,7 @@ class GitHubSource:
 
 
 RECIPES = {
+    "dxfeed-graal-cxx-api": GitHubSource("dxFeed/dxfeed-graal-cxx-api"),
     "dxfeed-graal-native-sdk": PrebuiltRelease("dxFeed/dxfeed-graal-native-sdk", "graal-native-sdk", {
         "Windows": {"x86_64": {"dynamic": "amd64-windows", "static": "amd64-windows-static-crt"}},
         "Linux": {"x86_64": "amd64-linux", "armv8": "aarch64-linux"},

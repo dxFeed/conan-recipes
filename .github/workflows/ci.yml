@@ -97,12 +97,17 @@ jobs:
       - name: Create every version of every recipe
         shell: bash
         run: |
-          # tr: Python on Windows ends the lines with CRLF.
+          # tr: Python on Windows ends the lines with CRLF. A version with sources in all/conandata.yml but not in
+          # config.yml is not published yet and is created from all/ too.
           python - <<'EOF' | tr -d '\r' > recipes.txt
           import pathlib, yaml
           for config in sorted(pathlib.Path("recipes").glob("*/config.yml")):
-              for version, info in yaml.safe_load(config.read_text())["versions"].items():
+              versions = yaml.safe_load(config.read_text())["versions"]
+              for version, info in versions.items():
                   print((config.parent / info["folder"]).as_posix(), version)
+              for version in yaml.safe_load((config.parent / "all" / "conandata.yml").read_text())["sources"]:
+                  if version not in versions:
+                      print((config.parent / "all").as_posix(), version)
           EOF
           created=0
           while read -r path version; do
@@ -115,6 +120,21 @@ jobs:
           listed=$(wc -l < recipes.txt)
           echo "created $created of $listed"
           test "$created" -gt 0 && test "$created" -eq "$listed"
+      # The step above builds the static library without the C API; this one builds both kinds with it (only the static
+      # one on the static C runtime, which has no shared library).
+      - name: The C/C++ API with the C API
+        shell: bash
+        run: |
+          kinds=(False)
+          if [ "${{ matrix.name }}" != windows-x64-static ]; then
+            kinds+=(True)
+          fi
+          for version in $(grep '^recipes/dxfeed-graal-cxx-api/' recipes.txt | cut -d' ' -f2); do
+            for shared in "${kinds[@]}"; do
+              conan create recipes/dxfeed-graal-cxx-api/all --version "$version" --build=missing $SETTINGS \
+                -o 'dxfeed-graal-cxx-api/*:with_c_api=True' -o "dxfeed-graal-cxx-api/*:shared=$shared" < /dev/null
+            done
+          done
       - name: The SDK serves Debug builds too
         if: runner.os == 'Windows'
         shell: bash
