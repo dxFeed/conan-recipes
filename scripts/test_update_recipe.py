@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: MPL-2.0
 """Offline tests of update-recipe.py: python3 -m unittest discover -s scripts"""
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import shutil
 import tempfile
 import unittest
@@ -162,6 +164,53 @@ class UpdateRecipeTest(unittest.TestCase):
             ur.update(SDK, "v3.20.0", download_file=fake_download({}), root=self.root)
         with self.assertRaisesRegex(ur.UpdateError, "unknown recipe"):
             ur.update("fmt", "1.0.0", download_file=fake_download({}), root=self.root)
+
+    def test_a_draft_tag_gives_the_archives_of_the_version(self):
+        recipe = "ttldtor-bits"
+        self.copy_recipe(recipe)
+        download = fake_download({"/archive/v9.9.9-draft2.tar.gz": b"draft"})
+        self.assertTrue(ur.update(recipe, "9.9.9", download_file=download, root=self.root, tag="v9.9.9-draft2"))
+        self.assertEqual(yaml.safe_load(self.read(recipe, "conandata"))["sources"]["9.9.9"]["url"],
+                         "https://github.com/ttldtor/bits/archive/v9.9.9-draft2.tar.gz")
+
+    def write_recipe(self, recipe, published, sources):
+        (self.root / "recipes" / recipe / "all").mkdir(parents=True)
+        config = {"versions": {v: {"folder": "all"} for v in published}}
+        (self.root / "recipes" / recipe / "config.yml").write_text(yaml.safe_dump(config), encoding="utf-8")
+        conandata = {"sources": {v: {"url": "u", "sha256": "00"} for v in sources}}
+        (self.root / "recipes" / recipe / "all" / "conandata.yml").write_text(yaml.safe_dump(conandata),
+                                                                              encoding="utf-8")
+
+    def test_pending_releases(self):
+        self.write_recipe("dxfeed-graal-native-sdk", ["3.20.0"], ["3.20.0"])
+        # Not published, starts at 9.2.0 from a commit.
+        self.write_recipe("dxfeed-graal-cxx-api", [], ["9.2.0"])
+        self.write_recipe("ttldtor-config", ["1.0.3"], ["1.0.3"])
+        self.write_recipe("ttldtor-bits", ["1.0.0"], ["1.0.0"])
+
+        def latest(releases):
+            return lambda repo: releases.get(repo)
+
+        repos = {"dxfeed-graal-native-sdk": "dxFeed/dxfeed-graal-native-sdk",
+                 "dxfeed-graal-cxx-api": "dxFeed/dxfeed-graal-cxx-api", "ttldtor-config": "ttldtor/config",
+                 "ttldtor-bits": "ttldtor/bits"}
+        current = {repos["dxfeed-graal-native-sdk"]: "v3.20.0", repos["dxfeed-graal-cxx-api"]: "v9.1.0",
+                   repos["ttldtor-config"]: "v1.0.3"}
+        # The releases are in the recipes; 9.1.0 is older than the first version of the C/C++ API recipe; bits has
+        # no release.
+        self.assertEqual(ur.pending(latest(current), root=self.root), [])
+        newer = dict(current)
+        # A tag without v is not a version of the recipes: they download v<version>.
+        newer.update({repos["dxfeed-graal-native-sdk"]: "v3.21.0", repos["dxfeed-graal-cxx-api"]: "v9.2.0",
+                      repos["ttldtor-config"]: "v1.0.4", repos["ttldtor-bits"]: "1.0.1"})
+        self.assertEqual(ur.pending(latest(newer), root=self.root),
+                         [("dxfeed-graal-cxx-api", "9.2.0"), ("dxfeed-graal-native-sdk", "3.21.0"),
+                          ("ttldtor-config", "1.0.4")])
+
+    def test_command_line(self):
+        for argv in ([], [SDK], ["--pending", SDK, "3.20.0"], ["--tag", "v1"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                ur.main(argv)
 
 
 if __name__ == "__main__":
