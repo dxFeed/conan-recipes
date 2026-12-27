@@ -1,4 +1,27 @@
 sources:
+  "3.21.1":
+    Windows:
+      x86_64:
+        dynamic:
+          url: "https://github.com/dxFeed/dxfeed-graal-native-sdk/releases/download/v3.21.1/graal-native-sdk-3.21.1-amd64-windows.zip"
+          sha256: "96628a881db60ed800b6c7bd34c55b7f90604d6ddf407d48a9f73f2f69b919c9"
+        static:
+          url: "https://github.com/dxFeed/dxfeed-graal-native-sdk/releases/download/v3.21.1/graal-native-sdk-3.21.1-amd64-windows-static-crt.zip"
+          sha256: "7bef5a587f19e123e687f6b0cf45a1deb465879a2deab3308fa44c66a1069acc"
+    Linux:
+      x86_64:
+        url: "https://github.com/dxFeed/dxfeed-graal-native-sdk/releases/download/v3.21.1/graal-native-sdk-3.21.1-amd64-linux.zip"
+        sha256: "5f9c184e96d81f357af09ef7d4d25a8409fe109b4dc5ef3a8ca9454c66f453d8"
+      armv8:
+        url: "https://github.com/dxFeed/dxfeed-graal-native-sdk/releases/download/v3.21.1/graal-native-sdk-3.21.1-aarch64-linux.zip"
+        sha256: "07e74a60ceb8707c36a4c5348b01125ce85f4ac6bdd2e259ba15f8e1649979e9"
+    Macos:
+      x86_64:
+        url: "https://github.com/dxFeed/dxfeed-graal-native-sdk/releases/download/v3.21.1/graal-native-sdk-3.21.1-x86_64-osx.zip"
+        sha256: "d1040dc38dcd51375a2613c3b8640355a9dc0d64dbe7ba16579ad9721cd2ed0f"
+      armv8:
+        url: "https://github.com/dxFeed/dxfeed-graal-native-sdk/releases/download/v3.21.1/graal-native-sdk-3.21.1-aarch64-osx.zip"
+        sha256: "686e7bf868038c3abddda40ba5293e53baccabc3a424253d8a9ddcf7ea6968e5"
   "3.20.0":
     Windows:
       x86_64:
