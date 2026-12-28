@@ -111,7 +111,7 @@ jobs:
           branch: update/${{ matrix.recipe }}-${{ matrix.version }}
           commit-message: "${{ matrix.recipe }}: ${{ matrix.version }}"
           title: "${{ matrix.recipe }}: ${{ matrix.version }}"
-          body: Adds `${{ matrix.recipe }}` ${{ matrix.version }} (archives and SHA-256).
+          body: Adds `${{ matrix.recipe }}` ${{ matrix.version }} (archives, SHA-256 and, for the C/C++ API, the version of the SDK).
           labels: release
           delete-branch: true
       # Only when the branch changed: a daily run for a pull request that is still open changes nothing.

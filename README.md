@@ -74,7 +74,9 @@ in the other dxFeed Graal APIs. The recipe downloads it; nothing is rebuilt.
 
 Maintainers add an upstream version with `python3 scripts/update-recipe.py <recipe> <version>` (it needs PyYAML,
 which Conan installs) or with the "Update a recipe" workflow, which opens a pull request. The workflow also runs
-every day and opens pull requests for the latest upstream releases the recipes do not have yet.
+every day and opens pull requests for the latest upstream releases the recipes do not have yet. A version of the C/C++
+API takes the version of the SDK it was released with (`graal-native-sdk` in its `conandata.yml`), so the recipe of that
+SDK goes first.
 
 ## Layout
 
