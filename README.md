@@ -76,7 +76,8 @@ Maintainers add an upstream version with `python3 scripts/update-recipe.py <reci
 which Conan installs) or with the "Update a recipe" workflow, which opens a pull request. The workflow also runs
 every day and opens pull requests for the latest upstream releases the recipes do not have yet. A version of the C/C++
 API takes the version of the SDK it was released with (`graal-native-sdk` in its `conandata.yml`), so the recipe of that
-SDK goes first.
+SDK goes first. GitHub does not list the checks of CI in a pull request of the workflow: merge it after the comment
+"CI passed".
 
 ## Layout
 

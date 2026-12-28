@@ -111,7 +111,11 @@ jobs:
           branch: update/${{ matrix.recipe }}-${{ matrix.version }}
           commit-message: "${{ matrix.recipe }}: ${{ matrix.version }}"
           title: "${{ matrix.recipe }}: ${{ matrix.version }}"
-          body: Adds `${{ matrix.recipe }}` ${{ matrix.version }} (archives, SHA-256 and, for the C/C++ API, the version of the SDK).
+          body: |
+            Adds `${{ matrix.recipe }}` ${{ matrix.version }} (archives, SHA-256 and, for the C/C++ API, the version of the
+            SDK).
+
+            GitHub does not list the checks of the CI here: merge after its comment says that it passed.
           labels: release
           delete-branch: true
       # Only when the branch changed: a daily run for a pull request that is still open changes nothing.
