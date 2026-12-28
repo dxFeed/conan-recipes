@@ -8,8 +8,9 @@
 
 Writes the URLs and SHA-256 of the upstream archives of the tag v<version> (or TAG, such as a draft tag of a trial
 run) into recipes/<recipe>/all/conandata.yml and the version into recipes/<recipe>/config.yml; the other versions
-stay. The SDK hashes come from SHA256SUMS of the release; a source archive of a tag is downloaded and hashed. Nothing
-changes when the files already have the version with the same hashes.
+stay. The SDK hashes come from SHA256SUMS of the release; a source archive of a tag is downloaded and hashed. The C/C++
+API also gets the version of the SDK that its CMakeLists.txt sets: the recipe of the SDK must have it already. Nothing
+changes when the files already have the version with the same data.
 
 --pending prints "<recipe> <version>" for every recipe whose upstream has a latest release X.Y.Z that config.yml does
 not list and that is not older than the versions of the recipe. Needs PyYAML (Conan installs it).
@@ -17,10 +18,12 @@ not list and that is not older than the versions of the recipe. Needs PyYAML (Co
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
 import sys
+import tarfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -29,6 +32,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 USER_AGENT = "dxfeed-conan-recipes-update-recipe"
+SDK_RECIPE = "dxfeed-graal-native-sdk"
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 
@@ -46,7 +50,8 @@ class PrebuiltRelease:
         self.archives = archives
         self.checksums_asset = checksums_asset
 
-    def sources(self, version, tag, download):
+    def conandata(self, version, tag, download):
+        """The entries of the version in conandata.yml: top key -> entry."""
         base = f"https://github.com/{self.repo}/releases/download/{tag}/"
         sums = parse_sha256sums(download(base + self.checksums_asset, want_bytes=True)[1].decode())
         if not sums:
@@ -61,7 +66,7 @@ class PrebuiltRelease:
         def walk(node):
             return {key: walk(value) for key, value in node.items()} if isinstance(node, dict) else entry(node)
 
-        return walk(self.archives)
+        return {"sources": walk(self.archives)}
 
 
 class GitHubSource:
@@ -70,15 +75,26 @@ class GitHubSource:
     def __init__(self, repo):
         self.repo = repo
 
-    def sources(self, version, tag, download):
+    def conandata(self, version, tag, download):
+        return self.download_source(tag, download)[0]
+
+    def download_source(self, tag, download, want_bytes=False):
         url = f"https://github.com/{self.repo}/archive/{tag}.tar.gz"
-        sha256, _ = download(url)
-        return {"url": url, "sha256": sha256}
+        sha256, archive = download(url, want_bytes=want_bytes)
+        return {"sources": {"url": url, "sha256": sha256}}, archive
+
+
+class CxxApiSource(GitHubSource):
+    """The source archive of the C/C++ API, with the version of the SDK from its CMakeLists.txt."""
+
+    def conandata(self, version, tag, download):
+        entries, archive = self.download_source(tag, download, want_bytes=True)
+        return {**entries, "graal-native-sdk": sdk_version_of(archive)}
 
 
 RECIPES = {
-    "dxfeed-graal-cxx-api": GitHubSource("dxFeed/dxfeed-graal-cxx-api"),
-    "dxfeed-graal-native-sdk": PrebuiltRelease("dxFeed/dxfeed-graal-native-sdk", "graal-native-sdk", {
+    "dxfeed-graal-cxx-api": CxxApiSource("dxFeed/dxfeed-graal-cxx-api"),
+    SDK_RECIPE: PrebuiltRelease("dxFeed/dxfeed-graal-native-sdk", "graal-native-sdk", {
         "Windows": {"x86_64": {"dynamic": "amd64-windows", "static": "amd64-windows-static-crt"}},
         "Linux": {"x86_64": "amd64-linux", "armv8": "aarch64-linux"},
         "Macos": {"x86_64": "x86_64-osx", "armv8": "aarch64-osx"},
@@ -86,6 +102,21 @@ RECIPES = {
     "ttldtor-bits": GitHubSource("ttldtor/bits"),
     "ttldtor-config": GitHubSource("ttldtor/config"),
 }
+
+
+def sdk_version_of(archive):
+    """The default version of the SDK in the CMakeLists.txt at the root of a source archive (tar.gz) of the API."""
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+            names = [name for name in tar.getnames() if re.fullmatch(r"[^/]+/CMakeLists\.txt", name)]
+            text = tar.extractfile(names[0]).read().decode("utf-8") if names else ""
+    except (tarfile.TarError, OSError, EOFError) as e:
+        raise UpdateError(f"the source archive of the API: {e}") from e
+    versions = set(re.findall(r'^\s*set\(DXFEED_GRAAL_NATIVE_SDK_VERSION "(\d+\.\d+\.\d+)"', text, re.MULTILINE))
+    if len(versions) != 1:
+        raise UpdateError("CMakeLists.txt of the API does not set one DXFEED_GRAAL_NATIVE_SDK_VERSION X.Y.Z, "
+                          f"found: {', '.join(sorted(versions)) or 'none'}")
+    return versions.pop()
 
 
 def parse_sha256sums(text):
@@ -177,10 +208,13 @@ def dump_yaml(data, indent=0):
 
 
 def load_yaml(path, top_key):
-    if not path.is_file():
-        return {}
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return {str(version): value for version, value in (data.get(top_key) or {}).items()}
+    return load_yaml_file(path).get(top_key, {})
+
+
+def load_yaml_file(path):
+    """top key -> version -> value"""
+    data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.is_file() else {}
+    return {top: {str(version): value for version, value in (entries or {}).items()} for top, entries in data.items()}
 
 
 def update(recipe, version, download_file=download, root=ROOT, tag=None):
@@ -193,12 +227,18 @@ def update(recipe, version, download_file=download, root=ROOT, tag=None):
     config_path, conandata_path = recipe_dir / "config.yml", recipe_dir / "all" / "conandata.yml"
 
     versions = load_yaml(config_path, "versions")
-    sources = load_yaml(conandata_path, "sources")
+    conandata = load_yaml_file(conandata_path)
     versions.setdefault(version, {"folder": "all"})
-    sources[version] = RECIPES[recipe].sources(version, tag or f"v{version}", download_file)
+    for key, entry in RECIPES[recipe].conandata(version, tag or f"v{version}", download_file).items():
+        conandata.setdefault(key, {})[version] = entry
+    sdk_version = conandata.get("graal-native-sdk", {}).get(version)
+    if sdk_version and sdk_version not in load_yaml(root / "recipes" / SDK_RECIPE / "config.yml", "versions"):
+        raise UpdateError(f"{recipe} {version} needs {SDK_RECIPE} {sdk_version}, which has no recipe yet: "
+                          "add it first (the daily run adds only the latest release)")
 
     new_config = dump_yaml({"versions": {v: versions[v] for v in newest_first(versions)}}) + "\n"
-    new_conandata = dump_yaml({"sources": {v: sources[v] for v in newest_first(sources)}}) + "\n"
+    new_conandata = dump_yaml({key: {v: entries[v] for v in newest_first(entries)}
+                               for key, entries in conandata.items()}) + "\n"
     old_config = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
     old_conandata = conandata_path.read_text(encoding="utf-8") if conandata_path.is_file() else ""
     if new_config == old_config and new_conandata == old_conandata:
@@ -228,7 +268,8 @@ def main(argv=None):
         else:
             update(args.recipe, args.version, tag=args.tag)
     except UpdateError as e:
-        print(f"error: {e}", file=sys.stderr)
+        # On GitHub Actions, an annotation on the page of the run. Not to stdout, which --pending uses for its result.
+        print(f"{'::error::' if os.environ.get('GITHUB_ACTIONS') else 'error: '}{e}", file=sys.stderr)
         return 2
     return 0
 

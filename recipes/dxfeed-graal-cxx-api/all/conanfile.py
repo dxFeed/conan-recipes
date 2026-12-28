@@ -37,7 +37,8 @@ class DxFeedGraalCxxApiConan(ConanFile):
         cmake_layout(self, src_folder="src")
 
     def requirements(self):
-        self.requires("dxfeed-graal-native-sdk/3.20.0")
+        # The SDK that the version was released with: a newer one can deprecate functions the version still uses.
+        self.requires(f"dxfeed-graal-native-sdk/{self.conan_data['graal-native-sdk'][self.version]}")
         self.requires("fmt/12.1.0")
         self.requires("utfcpp/3.2.3")
         self.requires("date/3.0.1")

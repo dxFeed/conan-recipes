@@ -7,10 +7,13 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import os
 import shutil
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -19,6 +22,7 @@ ur = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ur)
 
 TESTDATA = Path(__file__).with_name("testdata")
+API = "dxfeed-graal-cxx-api"
 SDK = "dxfeed-graal-native-sdk"
 SDK_ARCHIVES = ["amd64-windows", "amd64-windows-static-crt", "amd64-linux", "aarch64-linux", "x86_64-osx",
                 "aarch64-osx"]
@@ -33,6 +37,22 @@ def sdk_sums(version, archives=SDK_ARCHIVES, salt=""):
     # Other assets of the release are listed too and must be ignored.
     names += [f"graal-native-sdk-{version}-amd64-linux-oracle.zip", f"DxFeed.Graal.Native.{version}.nupkg"]
     return "".join(f"{sha(salt + name)}  {name}\n" for name in names)
+
+
+def api_archive(sdk_version):
+    """The source archive of the API as GitHub makes it: one directory, CMakeLists.txt also below it."""
+    cmake = ("option(DXFCXX_INSTALL \"\" ON)\n"
+             f"set(DXFEED_GRAAL_NATIVE_SDK_VERSION \"{sdk_version}\" CACHE STRING \"\")\n"
+             "set(DXFEED_GRAAL_NATIVE_SDK_MINIMUM_VERSION \"3.0.0\")\n")
+    files = {"api/samples/CMakeLists.txt": "set(DXFEED_GRAAL_NATIVE_SDK_VERSION \"1.1.1\")\n",
+             "api/CMakeLists.txt": cmake}
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        for name, text in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(text.encode())
+            tar.addfile(info, io.BytesIO(text.encode()))
+    return archive.getvalue()
 
 
 def fake_download(files):
@@ -65,18 +85,61 @@ class UpdateRecipeTest(unittest.TestCase):
         return path.read_text(encoding="utf-8")
 
     def test_the_release_replaces_the_commit_and_publishes_the_version(self):
-        recipe = "dxfeed-graal-cxx-api"
+        recipe = API
+        self.copy_recipe(SDK)
         (self.root / "recipes" / recipe / "all").mkdir(parents=True)
         (self.root / "recipes" / recipe / "config.yml").write_text("versions: {}\n", encoding="utf-8")
         (self.root / "recipes" / recipe / "all" / "conandata.yml").write_text(
             'sources:\n  "9.2.0":\n    url: "https://github.com/dxFeed/dxfeed-graal-cxx-api/archive/48d20bfe.tar.gz"\n'
             '    sha256: "00"\n', encoding="utf-8")
-        download = fake_download({"/archive/v9.2.0.tar.gz": b"tag"})
+        archive = api_archive("3.20.0")
+        download = fake_download({"/archive/v9.2.0.tar.gz": archive})
         self.assertTrue(ur.update(recipe, "9.2.0", download_file=download, root=self.root))
         self.assertEqual(yaml.safe_load(self.read(recipe, "config")), {"versions": {"9.2.0": {"folder": "all"}}})
         self.assertEqual(yaml.safe_load(self.read(recipe, "conandata")), {"sources": {"9.2.0": {
             "url": "https://github.com/dxFeed/dxfeed-graal-cxx-api/archive/v9.2.0.tar.gz",
-            "sha256": hashlib.sha256(b"tag").hexdigest()}}})
+            "sha256": hashlib.sha256(archive).hexdigest()}}, "graal-native-sdk": {"9.2.0": "3.20.0"}})
+
+    def test_a_new_api_version_takes_its_sdk_and_keeps_the_sdk_of_the_old_one(self):
+        self.write_recipe(API, ["9.2.0"], ["9.2.0"], sdk={"9.2.0": "3.20.0"})
+        self.write_recipe(SDK, ["3.21.1", "3.20.0"], ["3.21.1", "3.20.0"])
+        archive = api_archive("3.21.1")
+        download = fake_download({"/archive/v9.10.0.tar.gz": archive})
+        self.assertTrue(ur.update(API, "9.10.0", download_file=download, root=self.root))
+        self.assertEqual(self.read(API, "conandata"), (
+            'sources:\n'
+            '  "9.10.0":\n'
+            '    url: "https://github.com/dxFeed/dxfeed-graal-cxx-api/archive/v9.10.0.tar.gz"\n'
+            f'    sha256: "{hashlib.sha256(archive).hexdigest()}"\n'
+            '  "9.2.0":\n'
+            '    url: u\n'
+            '    sha256: "00"\n'
+            'graal-native-sdk:\n'
+            '  "9.10.0": "3.21.1"\n'
+            '  "9.2.0": "3.20.0"\n'))
+        self.assertFalse(ur.update(API, "9.10.0", download_file=download, root=self.root))
+
+    def test_an_api_version_with_an_sdk_without_a_recipe_fails_without_changes(self):
+        self.write_recipe(API, ["9.2.0"], ["9.2.0"], sdk={"9.2.0": "3.20.0"})
+        self.write_recipe(SDK, ["3.20.0"], ["3.20.0"])
+        before = self.read(API, "config"), self.read(API, "conandata")
+        with self.assertRaisesRegex(ur.UpdateError, "needs dxfeed-graal-native-sdk 3.21.1, which has no recipe yet"):
+            ur.update(API, "9.3.0", root=self.root,
+                      download_file=fake_download({"/archive/v9.3.0.tar.gz": api_archive("3.21.1")}))
+        self.assertEqual((self.read(API, "config"), self.read(API, "conandata")), before)
+
+    def test_an_api_archive_without_a_plain_sdk_version_fails(self):
+        with self.assertRaisesRegex(ur.UpdateError, "does not set one DXFEED_GRAAL_NATIVE_SDK_VERSION"):
+            ur.sdk_version_of(api_archive("${SDK}"))
+        with self.assertRaisesRegex(ur.UpdateError, "the source archive of the API"):
+            ur.sdk_version_of(b"not an archive")
+
+    def test_every_api_version_has_an_sdk_that_has_a_recipe(self):
+        recipes = ur.ROOT / "recipes"
+        sdk = ur.load_yaml(recipes / SDK / "config.yml", "versions")
+        conandata = ur.load_yaml_file(recipes / API / "all" / "conandata.yml")
+        self.assertEqual(set(conandata["graal-native-sdk"]), set(conandata["sources"]))
+        self.assertLessEqual(set(conandata["graal-native-sdk"].values()), set(sdk))
 
     def test_the_committed_sdk_hashes_are_reproduced_unchanged(self):
         self.copy_recipe(SDK, live=True)
@@ -173,13 +236,15 @@ class UpdateRecipeTest(unittest.TestCase):
         self.assertEqual(yaml.safe_load(self.read(recipe, "conandata"))["sources"]["9.9.9"]["url"],
                          "https://github.com/ttldtor/bits/archive/v9.9.9-draft2.tar.gz")
 
-    def write_recipe(self, recipe, published, sources):
+    def write_recipe(self, recipe, published, sources, sdk=None):
         (self.root / "recipes" / recipe / "all").mkdir(parents=True)
         config = {"versions": {v: {"folder": "all"} for v in published}}
         (self.root / "recipes" / recipe / "config.yml").write_text(yaml.safe_dump(config), encoding="utf-8")
         conandata = {"sources": {v: {"url": "u", "sha256": "00"} for v in sources}}
-        (self.root / "recipes" / recipe / "all" / "conandata.yml").write_text(yaml.safe_dump(conandata),
-                                                                              encoding="utf-8")
+        if sdk:
+            conandata["graal-native-sdk"] = sdk
+        (self.root / "recipes" / recipe / "all" / "conandata.yml").write_text(
+            yaml.safe_dump(conandata, sort_keys=False), encoding="utf-8")
 
     def test_pending_releases(self):
         self.write_recipe("dxfeed-graal-native-sdk", ["3.20.0"], ["3.20.0"])
@@ -206,6 +271,15 @@ class UpdateRecipeTest(unittest.TestCase):
         self.assertEqual(ur.pending(latest(newer), root=self.root),
                          [("dxfeed-graal-cxx-api", "9.2.0"), ("dxfeed-graal-native-sdk", "3.21.0"),
                           ("ttldtor-config", "1.0.4")])
+
+    def test_an_error_is_an_annotation_on_github_actions(self):
+        for environment, prefix in ({}, "error: "), ({"GITHUB_ACTIONS": "true"}, "::error::"):
+            stderr = io.StringIO()
+            with mock.patch.dict(os.environ, environment), contextlib.redirect_stderr(stderr):
+                if not environment:
+                    os.environ.pop("GITHUB_ACTIONS", None)
+                self.assertEqual(ur.main([SDK, "bad"]), 2)
+            self.assertEqual(stderr.getvalue(), f"{prefix}version bad is not X.Y.Z\n")
 
     def test_command_line(self):
         for argv in ([], [SDK], ["--pending", SDK, "3.20.0"], ["--tag", "v1"]):

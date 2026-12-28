@@ -2,3 +2,5 @@ sources:
   "9.2.0":
     url: "https://github.com/dxFeed/dxfeed-graal-cxx-api/archive/v9.2.0.tar.gz"
     sha256: "21e7dc93fdb4e18a0ae3d562cd3196917bce6353fa9b83d60ef8b622e341de5d"
+graal-native-sdk:
+  "9.2.0": "3.20.0"
