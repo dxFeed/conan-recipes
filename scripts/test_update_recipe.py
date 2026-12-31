@@ -186,6 +186,24 @@ class UpdateRecipeTest(unittest.TestCase):
             ur.update(SDK, "3.21.0", download_file=download, root=self.root)
         self.assertEqual(self.read(SDK, "conandata"), before)
 
+    def test_the_sdk_has_no_macos_x86_64_since_4_0_0(self):
+        self.copy_recipe(SDK)
+        archives = [archive for archive in SDK_ARCHIVES if archive != "x86_64-osx"]
+        download = fake_download({"/v4.0.0/SHA256SUMS": sdk_sums("4.0.0", archives).encode()})
+        self.assertTrue(ur.update(SDK, "4.0.0", download_file=download, root=self.root))
+        sources = yaml.safe_load(self.read(SDK, "conandata"))["sources"]
+        self.assertEqual(list(sources["4.0.0"]["Macos"]), ["armv8"])
+        self.assertEqual(list(sources["3.20.0"]["Macos"]), ["x86_64", "armv8"])
+
+        # An older version still needs the archive, and 4.x needs all the others.
+        before = self.read(SDK, "conandata")
+        for version, missing in (("3.21.0", "x86_64-osx"), ("4.0.1", "aarch64-osx"), ("4.0.1", "amd64-linux")):
+            left = [archive for archive in archives if archive != missing]
+            download = fake_download({f"/v{version}/SHA256SUMS": sdk_sums(version, left).encode()})
+            with self.assertRaisesRegex(ur.UpdateError, f"{missing}.zip is not in SHA256SUMS"):
+                ur.update(SDK, version, download_file=download, root=self.root)
+        self.assertEqual(self.read(SDK, "conandata"), before)
+
     def test_an_unreleased_version_fails(self):
         self.copy_recipe(SDK)
         with self.assertRaisesRegex(ur.UpdateError, "HTTP 404"):

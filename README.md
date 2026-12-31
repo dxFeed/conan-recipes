@@ -14,7 +14,8 @@ Conan reads the recipes from a clone and builds the packages on your machine.
 | `ttldtor-config` | [ttldtor/config](https://github.com/ttldtor/config), a header-only C++20 library the C++ API uses | `config`, `config::config` | BSL-1.0 |
 | `ttldtor-bits` | [ttldtor/bits](https://github.com/ttldtor/bits), a header-only C++20 library the C++ API uses | `bits`, `bits::bits` | BSL-1.0 |
 
-Platforms: Windows x64, Linux x64 and arm64, macOS x64 and arm64. Conan 2.2 or newer.
+Platforms: Windows x64, Linux x64 and arm64, macOS arm64; macOS x64 with the SDK 3.x only, since the SDK 4.0.0 has no
+library for Intel Macs. Conan 2.2 or newer.
 
 ## Using the recipes
 

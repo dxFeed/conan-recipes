@@ -46,7 +46,7 @@ class PrebuiltRelease:
     def __init__(self, repo, asset_prefix, archives, checksums_asset="SHA256SUMS"):
         self.repo = repo
         self.asset_prefix = asset_prefix
-        # os -> arch -> archive, or os -> arch -> C runtime -> archive
+        # version -> {os -> arch -> archive, or os -> arch -> C runtime -> archive}
         self.archives = archives
         self.checksums_asset = checksums_asset
 
@@ -66,7 +66,7 @@ class PrebuiltRelease:
         def walk(node):
             return {key: walk(value) for key, value in node.items()} if isinstance(node, dict) else entry(node)
 
-        return {"sources": walk(self.archives)}
+        return {"sources": walk(self.archives(version))}
 
 
 class GitHubSource:
@@ -92,13 +92,21 @@ class CxxApiSource(GitHubSource):
         return {**entries, "graal-native-sdk": sdk_version_of(archive)}
 
 
-RECIPES = {
-    "dxfeed-graal-cxx-api": CxxApiSource("dxFeed/dxfeed-graal-cxx-api"),
-    SDK_RECIPE: PrebuiltRelease("dxFeed/dxfeed-graal-native-sdk", "graal-native-sdk", {
+def sdk_archives(version):
+    """The archives of the SDK by platform. The SDK has no macOS x86_64 since 4.0.0."""
+    macos = {"armv8": "aarch64-osx"}
+    if version_key(version) < (4, 0, 0):
+        macos = {"x86_64": "x86_64-osx", **macos}
+    return {
         "Windows": {"x86_64": {"dynamic": "amd64-windows", "static": "amd64-windows-static-crt"}},
         "Linux": {"x86_64": "amd64-linux", "armv8": "aarch64-linux"},
-        "Macos": {"x86_64": "x86_64-osx", "armv8": "aarch64-osx"},
-    }),
+        "Macos": macos,
+    }
+
+
+RECIPES = {
+    "dxfeed-graal-cxx-api": CxxApiSource("dxFeed/dxfeed-graal-cxx-api"),
+    SDK_RECIPE: PrebuiltRelease("dxFeed/dxfeed-graal-native-sdk", "graal-native-sdk", sdk_archives),
     "ttldtor-bits": GitHubSource("ttldtor/bits"),
     "ttldtor-config": GitHubSource("ttldtor/config"),
 }
