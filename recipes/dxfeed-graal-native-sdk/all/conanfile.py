@@ -33,9 +33,13 @@ class DxFeedGraalNativeSdkConan(ConanFile):
 
     def validate(self):
         if self._archive(self.settings) is None:
-            raise ConanInvalidConfiguration(
-                f"{self.ref} has no build for {self.settings.os} {self.settings.arch}; there are builds for "
-                "Windows x86_64, Linux x86_64 and armv8, macOS x86_64 and armv8")
+            sources = self.conan_data["sources"][self.version]
+            builds = ", ".join(f"{name} {arch}" for name, archives in sources.items() for arch in archives)
+            message = (f"{self.ref} has no build for {self.settings.os} {self.settings.arch}; "
+                       f"there are builds for {builds}")
+            if self.settings.os == "Macos" and self.settings.arch == "x86_64":
+                message += ". The last versions for Intel Macs are 3.21.x"
+            raise ConanInvalidConfiguration(message)
         if self.settings.os == "Windows" and self.settings.get_safe("compiler.runtime") is None:
             raise ConanInvalidConfiguration(f"{self.ref} on Windows needs an MSVC-compatible compiler (msvc, clang-cl)")
 
